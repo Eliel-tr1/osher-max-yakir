@@ -277,6 +277,8 @@ export interface Botcast {
   repliers: number;
   /** ענו, ואין להם אף רכישה רשומה */
   repliersNoPurchase: number;
+  /** להשוואה: רכישות של אותם אנשים ב-24 השעות שלפני מסר. כל רכישה פעם אחת */
+  before: { purchases: number; amount: number };
   messages: BotcastMessage[];
 }
 

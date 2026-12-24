@@ -157,7 +157,7 @@ function demoBotcast(until: Date): Botcast {
       repliedPurchases: Math.round(purchases / 7), firstAt: new Date(until.getTime() - (80 - i * 5) * 86_400_000).toISOString(), lastAt: until.toISOString(),
     };
   });
-  return { people: 2650, repliers: 410, repliersNoPurchase: 96, messages };
+  return { people: 2650, repliers: 410, repliersNoPurchase: 96, before: { purchases: 190, amount: 190 * 79 }, messages };
 }
 
 /** קמפיין דיוור מומצא: ארבעה גלים, רכישות ושורת סה"כ */

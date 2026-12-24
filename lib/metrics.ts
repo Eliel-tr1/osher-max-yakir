@@ -1288,13 +1288,13 @@ export const TRACKING_BANNER_MIN = 5;
 /** מסר עם פחות שליחות מזה לא נבחר כמוביל: האחוז שלו קופץ מכל רכישה */
 export const BOTCAST_MIN_SENT = 500;
 
-/** סיכום הבוטקאסט, והמסר עם שיעור התגובות ושיעור הרכישות הגבוהים ביותר */
+/** סיכום הבוטקאסט, והמסר עם שיעור התגובות הגבוה ביותר. אין "מוביל ברכישות": הרכישות אחרי מסר דומות לרכישות לפניו */
 export function botcastTotals(b: Botcast) {
   const sum = (k: 'sent' | 'replied' | 'purchases' | 'repliedPurchases') => b.messages.reduce((s, m) => s + m[k], 0);
-  const best = (k: 'replied' | 'purchases'): BotcastMessage | null =>
-    b.messages.filter((m) => m.sent >= BOTCAST_MIN_SENT && m[k] > 0).reduce<BotcastMessage | null>((a, m) => (!a || m[k] / m.sent > a[k] / a.sent ? m : a), null);
+  const bestReply = b.messages.filter((m) => m.sent >= BOTCAST_MIN_SENT && m.replied > 0)
+    .reduce<BotcastMessage | null>((a, m) => (!a || m.replied / m.sent > a.replied / a.sent ? m : a), null);
   return {
     sent: sum('sent'), replied: sum('replied'), purchases: sum('purchases'), repliedPurchases: sum('repliedPurchases'),
-    amount: Math.round(b.messages.reduce((s, m) => s + m.amount, 0) * 100) / 100, bestReply: best('replied'), bestBuy: best('purchases'),
+    amount: Math.round(b.messages.reduce((s, m) => s + m.amount, 0) * 100) / 100, bestReply,
   };
 }

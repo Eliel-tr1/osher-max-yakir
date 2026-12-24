@@ -70,7 +70,7 @@ export function unpack(json: unknown): LeadsFile {
     purchases: f.purchases.map((p, i) => ({ ...EMPTY_PURCHASE, ...p, buyer: p.buyer ?? -1 - i, person: p.person ?? -2e6 - i })),
     mailings: Array.isArray(f.mailings) ? f.mailings.map((m, i) => ({ ...EMPTY_MAILING, ...m, buyer: m.buyer ?? -1 - i })) : null,
     mailingWaves: Array.isArray(f.mailingWaves) ? f.mailingWaves.map((w) => ({ ...EMPTY_WAVE, ...w })) : null,
-    botcast: f.botcast && Array.isArray(f.botcast.messages) ? { ...f.botcast, messages: f.botcast.messages.map((m) => ({ ...EMPTY_BOTCAST, ...m })) } : null,
+    botcast: f.botcast && Array.isArray(f.botcast.messages) ? { ...f.botcast, before: f.botcast.before ?? { purchases: 0, amount: 0 }, messages: f.botcast.messages.map((m) => ({ ...EMPTY_BOTCAST, ...m })) } : null,
     dupes: Array.isArray(f.dupes) ? f.dupes : [],
     // קובץ בלי תובנות שיחה (לפני 3/11/2026): כל החלקים חסרים
     insights: unpackInsights(f.insights),

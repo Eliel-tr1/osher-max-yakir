@@ -633,6 +633,7 @@ export function botcastFromRows(rows: string[][], purchases: { ns: string; p: Pi
     sends.set(ns, list);
   }
   const bought = new Set<string>();
+  const before = { purchases: 0, cents: 0 };
   for (const { ns, p } of purchases) {
     if (ns === '') continue;
     bought.add(ns);
@@ -640,8 +641,14 @@ export function botcastFromRows(rows: string[][], purchases: { ns: string; p: Pi
     if (p.fromLead) continue;
     const t = new Date(p.at).getTime();
     let last: { t: number; key: string; replyAt: number | null } | null = null;
+    let isBefore = false;
     for (const s of sends.get(ns) ?? []) {
+      if (s.t > t && s.t - t <= BOTCAST_WINDOW_HOURS * 3_600_000) isBefore = true;
       if (s.t <= t && t - s.t <= BOTCAST_WINDOW_HOURS * 3_600_000 && (!last || s.t >= last.t)) last = s;
+    }
+    if (isBefore) {
+      before.purchases++;
+      before.cents += Math.round((p.amount ?? 0) * 100);
     }
     if (!last) continue;
     const x = msgs.get(last.key)!;
@@ -652,7 +659,7 @@ export function botcastFromRows(rows: string[][], purchases: { ns: string; p: Pi
   }
   const messages = [...msgs.values()].map((x) => ({ ...x.m, amount: x.cents / 100, buyers: x.buyers.size }));
   messages.sort((a, b) => (a.num ?? 1e9) - (b.num ?? 1e9));
-  return { people: sends.size, repliers: repliers.size, repliersNoPurchase: [...repliers].filter((ns) => !bought.has(ns)).length, messages };
+  return { people: sends.size, repliers: repliers.size, repliersNoPurchase: [...repliers].filter((ns) => !bought.has(ns)).length, before: { purchases: before.purchases, amount: before.cents / 100 }, messages };
 }
 
 /** אדם אחד = קוד מזהה אחד. מכמה שורות של אותו קוד נשארת השורה עם יותר תאים מלאים, ובשוויון הראשונה (#13, #21). */

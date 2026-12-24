@@ -14,6 +14,16 @@ describe('the botcast tab', () => {
       buy('A', '2026-12-02T16:00:01.000Z'), buy('A', '2026-12-01T10:59:00.000Z'), // אחרי החלון, ולפני השליחה
     ])!;
     expect(b.messages.map((m) => [m.num, m.sent, m.purchases, m.buyers, m.amount])).toEqual([[1, 1, 0, 0, 0], [2, 1, 2, 1, 29.99]]);
+    // לפני: 10:59Z לפני מסר 1. 17:00Z ו-16:00Z הם אחרי שני המסרים
+    expect(b.before).toEqual({ purchases: 1, amount: 50 });
+  });
+  it('compares with the 24 hours before a message, each purchase once', () => {
+    const b = botcastFromRows([H, row('03/12/2026 13:00', 'A', 1), row('03/12/2026 20:00', 'A', 2)], [
+      buy('A', '2026-12-02T11:00:00.000Z', 1.1), buy('A', '2026-12-02T10:59:59.000Z'), // 24 שעות בדיוק לפני מסר 1, ומחוץ לחלון
+      buy('A', '2026-12-03T10:00:00.000Z', 2.2), buy('A', '2026-12-03T11:00:00.000Z', 4, true), buy('B', '2026-12-03T10:00:00.000Z'), // משורת ליד, ומי שלא קיבל
+    ])!;
+    expect(b.before).toEqual({ purchases: 2, amount: 3.3 });
+    expect(b.messages[0].purchases).toBe(0);
   });
   it('a reply counts toward a purchase only when it came before it', () => {
     const rows = [H, row('01/12/2026 13:00', 'A', 1, '01/12/2026 14:00', 'Yes'), row('01/12/2026 13:00', 'B', 1, '01/12/2026 20:00', 'Yes'), row('01/12/2026 13:00', 'C', 1, '01/12/2026 14:00')];
@@ -35,9 +45,9 @@ describe('the botcast tab', () => {
     expect(json).not.toMatch(/NS1|secret/);
     expect(unpack(JSON.parse(json)).botcast).toEqual(f.botcast);
   });
-  it('picks the best message by rate, only among messages with enough sends', () => {
+  it('picks the best message by reply rate, only among messages with enough sends', () => {
     const m = { name: '', num: 1, sent: 1000, replied: 50, purchases: 20, buyers: 20, amount: 10.1, repliedPurchases: 2, firstAt: '', lastAt: '' };
-    const t = botcastTotals({ people: 1, repliers: 1, repliersNoPurchase: 0, messages: [{ ...m, name: 'a' }, { ...m, name: 'b', sent: 2000, replied: 200, purchases: 30 }, { ...m, name: 'c', sent: 50, replied: 50 }] });
-    expect([t.bestReply?.name, t.bestBuy?.name, t.sent, t.amount]).toEqual(['b', 'a', 3050, 30.3]);
+    const t = botcastTotals({ people: 1, repliers: 1, repliersNoPurchase: 0, before: { purchases: 0, amount: 0 }, messages: [{ ...m, name: 'a' }, { ...m, name: 'b', sent: 2000, replied: 200, purchases: 30 }, { ...m, name: 'c', sent: 50, replied: 50 }] });
+    expect([t.bestReply?.name, t.sent, t.amount]).toEqual(['b', 3050, 30.3]);
   });
 });

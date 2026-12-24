@@ -567,6 +567,7 @@ function osher_botcast_from_rows(array $rows, array $purchases): ?array {
         $sends["n:$ns"][] = [$at->getTimestamp(), $key, $replyAt ? $replyAt->getTimestamp() : null];
     }
     $bought = [];
+    $before = ['purchases' => 0, 'cents' => 0];
     foreach ($purchases as $r) {
         if ($r['ns'] === '') continue;
         $n = "n:{$r['ns']}";
@@ -574,8 +575,14 @@ function osher_botcast_from_rows(array $rows, array $purchases): ?array {
         if ($r['p']['fromLead']) continue;
         $t = (new DateTimeImmutable($r['p']['at']))->getTimestamp();
         $last = null;
+        $isBefore = false;
         foreach ($sends[$n] ?? [] as $s) {
+            if ($s[0] > $t && $s[0] - $t <= OSHER_BOTCAST_WINDOW_HOURS * 3600) $isBefore = true;
             if ($s[0] <= $t && $t - $s[0] <= OSHER_BOTCAST_WINDOW_HOURS * 3600 && ($last === null || $s[0] >= $last[0])) $last = $s;
+        }
+        if ($isBefore) {
+            $before['purchases']++;
+            $before['cents'] += (int) round(($r['p']['amount'] ?? 0) * 100);
         }
         if ($last === null) continue;
         $msgs[$last[1]]['m']['purchases']++;
@@ -586,7 +593,8 @@ function osher_botcast_from_rows(array $rows, array $purchases): ?array {
     $messages = [];
     foreach ($msgs as $x) $messages[] = array_merge($x['m'], ['amount' => $x['cents'] / 100, 'buyers' => count($x['buyers'])]);
     usort($messages, fn ($a, $b) => ($a['num'] ?? 1e9) <=> ($b['num'] ?? 1e9));
-    return ['people' => count($sends), 'repliers' => count($repliers), 'repliersNoPurchase' => count(array_diff_key($repliers, $bought)), 'messages' => $messages];
+    return ['people' => count($sends), 'repliers' => count($repliers), 'repliersNoPurchase' => count(array_diff_key($repliers, $bought)),
+        'before' => ['purchases' => $before['purchases'], 'amount' => $before['cents'] / 100], 'messages' => $messages];
 }
 
 /** כמו dedupeByNs: לכל קוד מזהה השורה עם יותר תאים מלאים, ובשוויון הראשונה */

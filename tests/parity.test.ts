@@ -260,6 +260,7 @@ describe.skipIf(!php)('PHP on the server gives exactly the same data as TypeScri
     const full = ts(botcast);
     expect(full.botcast.messages.reduce((s: number, m: { purchases: number }) => s + m.purchases, 0)).toBeGreaterThan(20);
     expect(full.botcast.messages.some((m: { repliedPurchases: number }) => m.repliedPurchases > 0)).toBe(true);
+    expect(full.botcast.before.purchases).toBeGreaterThan(20);
     expect(viaPhp(leads, at, purchases, undefined, undefined, false, { botcast })).toEqual(full);
     const broken = botcast.replace('מזהה לקוח', 'מזהה');
     expect(ts(broken).botcast).toBeUndefined();
