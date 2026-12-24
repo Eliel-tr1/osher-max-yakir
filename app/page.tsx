@@ -18,6 +18,7 @@ import { fmtDateTime, nf, pct } from './charts';
 import { DataProvider } from './lists';
 import { ThemeToggle } from './theme';
 import { Capabilities } from './sections/capabilities';
+import { BotcastSection } from './sections/botcast';
 import { CouponsSection } from './sections/coupons';
 import { BotHero, BotTraffic } from './sections/hero';
 import { InsightsSection } from './sections/insights';
@@ -236,11 +237,13 @@ export default function Dashboard() {
   const s = view.summary;
   const ex = view.exams;
   const hasMail = !!(file.mailings && file.mailingWaves && file.mailingWaves.length > 0);
+  const hasBotcast = !!file.botcast && file.botcast.messages.length > 0;
   const hasPopup = people.some((x) => x.lead.campaign === POPUP);
   const red = health.last7 > 0;
   const jump: [string, string][] = tab === 'main'
     ? [
       ['bot', 'מה הבוט הביא'], ['time', 'לאורך זמן'], ['insights', 'תובנות שיחה'], ['buys', 'רכישות'], ['undecided', 'לא הוכרעו'], ['coupons', 'קופונים'],
+      ...(hasBotcast ? [['botcast', 'בוטקאסט'] as [string, string]] : []),
       ...(hasMail ? [['mail', 'דיוור'] as [string, string]] : []), ...(hasPopup ? [['popup', 'פופאפ'] as [string, string]] : []),
     ]
     : [['funnel', 'משפך'], ['tracking', 'תקינות קמפיינים'], ['exams', 'מבחנים'], ['sources', 'מקור הגעה'], ...(hasPopup ? [['popupcmp', 'פופאפ מול השאר'] as [string, string]] : []), ['how', 'איך נספר']];
@@ -325,6 +328,7 @@ export default function Dashboard() {
                 <PurchasesSection all={view.purchasesAll} channel={channel} setChannel={setChannel} open={!!open.buys} onToggle={() => toggle('buys')} chip={chip} setChip={setChip} />
                 <UndecidedSection all={view.purchasesAll} analysis={file.insights.analysis?.rows ?? null} open={!!open.undecided} onToggle={() => toggle('undecided')} />
                 <CouponsSection people={view.scoped} all={view.purchasesAll} ever={view.purchasesEver} range={view.range} rangeKey={rangeKey} open={!!open.coupons} onToggle={() => toggle('coupons')} />
+                {hasBotcast && <BotcastSection botcast={file.botcast!} open={!!open.botcast} onToggle={() => toggle('botcast')} />}
                 {hasMail && <MailingsSection mailings={file.mailings!} waves={file.mailingWaves!} open={!!open.mail} onToggle={() => toggle('mail')} />}
                 {hasPopup && <PopupSection people={people} range={view.range} rangeKey={rangeKey} analysis={file.insights.analysis?.rows ?? null} scope={view.scope} open={!!open.popup} onToggle={() => toggle('popup')} />}
                 </div>

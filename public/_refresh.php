@@ -15,6 +15,7 @@ const OSHER_SHEET_GID = '0';            // הלשונית "לידים". ייצו
 const OSHER_PURCHASES_GID = '282711056'; // הלשונית "רכישות": שורה לכל רכישה (החלטת המנהל, 2026-10-29)
 const OSHER_MAILINGS_GID = '704173708';  // הלשונית "דיוורים": שורה לכל רכישה בקמפיין (31/10/2026). חסרה = הסקשן מוסתר
 const OSHER_WAVES_GID = '359996576';     // הלשונית "דיוורים - סיכום"
+const OSHER_BOTCAST_GID = '762578574';   // הלשונית "דיוורי בוטקאסט": שורה לכל מסר שנשלח. חסרה = הסקשן מוסתר
 // תובנות שיחה (הנחיית המנהל 3/11/2026). לא חובה: לשונית שלא נקראה נשארת מהרענון הקודם, עם הזמן שבו נקראה
 const OSHER_INSIGHT_GIDS = ['analysis' => '710427304', 'questions' => '613597171', 'inquiries' => '1189797577', 'feedback' => '1067761873',
     // "נקודות עצירה" (10/11/2026, #38)
@@ -107,6 +108,10 @@ function osher_refresh(): array {
         $extra[$k] = $csv !== null ? osher_parse_csv($csv) : null;
     }
 
+    [$botcastCsv] = osher_fetch_tab(OSHER_BOTCAST_GID, $token);
+    $extra['botcast'] = $botcastCsv !== null ? osher_parse_csv($botcastCsv) : null;
+    unset($botcastCsv);
+
     try {
         $built = osher_build(osher_parse_csv($leadsCsv), osher_parse_csv($purchasesCsv), new DateTimeImmutable('now', new DateTimeZone('UTC')),
             $mailingsCsv !== null ? osher_parse_csv($mailingsCsv) : null, $wavesCsv !== null ? osher_parse_csv($wavesCsv) : null, $extra);
@@ -132,6 +137,7 @@ function osher_refresh(): array {
         'purchases' => count($file['purchases']),
         'mailings' => $file['mailings'] === null ? null : count($file['mailings']),
         'mailingWaves' => $file['mailingWaves'] === null ? null : count($file['mailingWaves']),
+        'botcast' => $file['botcast'] === null ? null : array_sum(array_column($file['botcast']['messages'], 'sent')),
         'insights' => array_map(fn ($p) => $p === null ? null : count($p['rows']), $file['insights']),
         'keptFromBefore' => $failed,
         'links' => $links,
