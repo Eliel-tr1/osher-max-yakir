@@ -1,5 +1,5 @@
 import { cleanText, parseAmount, parseSheetDate, israelDayStart } from '../sheet/parse';
-import type { AnalysisRow, FeedbackRow, InquiryRow, Insights, StallRow, Lead, LeadsFile, MailingPurchase, MailingWave, Part, Purchase, QuestionRow } from './types';
+import type { AnalysisRow, Botcast, BotcastMessage, FeedbackRow, InquiryRow, Insights, StallRow, Lead, LeadsFile, MailingPurchase, MailingWave, Part, Purchase, QuestionRow } from './types';
 
 /** עמודות שהדשבורד צריך בלשונית הלידים. אם אחת מהן חסרה, הבנייה נכשלת בהודעה ברורה ולא מציגה מספרים שגויים. */
 export const REQUIRED_COLUMNS = [
@@ -86,6 +86,13 @@ export function couponCode(v: string): string | null {
   if (t === '' || t === '-' || t === 'EMPTY') return null;
   return BOT_COUPON.test(t) ? BOT_COUPON_GROUP : t;
 }
+
+/** לשונית "דיוורי בוטקאסט": שורה לכל מסר שנשלח לכל אדם */
+export const BOTCAST_COLUMNS = ['תאריך שליחה', 'מזהה לקוח', 'שם המסר שנשלח', 'מספר המסר', 'תאריך תגובה', 'תשובת הלקוח'] as const;
+/** רכישה נספרת למסר עד כמה שעות אחרי השליחה, כמו כלל 24 השעות של "של הבוט" (11/11/2026) */
+export const BOTCAST_WINDOW_HOURS = 24;
+/** שליחה שכתוב לה תאריך בלי שעה (אוקטובר 2026) נחשבת לשעה שבה הבוטקאסט יוצא */
+export const BOTCAST_DEFAULT_TIME = '13:00';
 
 /**
  * "תובנות שיחה" (הנחיית המנהל 3/11/2026): ארבע לשוניות שהסריקה של המנהל כותבת. עמודות חובה לכל לשונית; כשאחת חסרה,
@@ -226,6 +233,8 @@ export interface InsightRows {
   inquiries?: string[][] | null;
   feedback?: string[][] | null;
   stalls?: string[][] | null;
+  /** "דיוורי בוטקאסט" (24/12/2026) */
+  botcast?: string[][] | null;
 }
 
 /**
@@ -368,6 +377,7 @@ export function buildData(
       purchases: rows.map((r) => r.p),
       mailings: mailings ? mailings.map((m) => m.m) : null,
       mailingWaves: waveRows ? wavesFromRows(waveRows) : null,
+      botcast: extra.botcast ? botcastFromRows(extra.botcast, rows) : null,
       dupes: fromTab.dupes,
       insights: insights.file,
     },
@@ -584,6 +594,65 @@ export function wavesFromRows(rows: string[][]): MailingWave[] | null {
       note: cleanText(c(r, 'הערה')),
     };
   });
+}
+
+/** לשונית "דיוורי בוטקאסט", מסוכמת לפי מסר. purchases: הרכישות אחרי ניקוי, עם הקוד המזהה */
+export function botcastFromRows(rows: string[][], purchases: { ns: string; p: Pick<Purchase, 'at' | 'amount' | 'fromLead'> }[]): Botcast | null {
+  const B = optionalIndexer(rows, BOTCAST_COLUMNS);
+  if (!B) return null;
+  const c = (r: string[], name: (typeof BOTCAST_COLUMNS)[number]) => B.col(r, name);
+  const msgs = new Map<string, { m: BotcastMessage; cents: number; buyers: Set<string> }>();
+  const sends = new Map<string, { t: number; key: string; replyAt: number | null }[]>();
+  const repliers = new Set<string>();
+  for (const r of B.data) {
+    const day = c(r, 'תאריך שליחה');
+    const at = parseSheetDate(day.includes(':') ? day : `${day} ${BOTCAST_DEFAULT_TIME}`);
+    const ns = c(r, 'מזהה לקוח');
+    const key = cleanText(c(r, 'שם המסר שנשלח'));
+    if (!at || ns === '' || key === null) continue;
+    const iso = at.toISOString();
+    let x = msgs.get(key);
+    if (!x) {
+      const num = c(r, 'מספר המסר');
+      x = {
+        m: { name: key, num: /^\d{1,6}$/.test(num) ? Number(num) : null, sent: 0, replied: 0, purchases: 0, buyers: 0, amount: 0, repliedPurchases: 0, firstAt: iso, lastAt: iso },
+        cents: 0, buyers: new Set(),
+      };
+      msgs.set(key, x);
+    }
+    x.m.sent++;
+    if (iso < x.m.firstAt) x.m.firstAt = iso;
+    if (iso > x.m.lastAt) x.m.lastAt = iso;
+    const reply = c(r, 'תאריך תגובה');
+    if (reply !== '' || c(r, 'תשובת הלקוח') !== '') {
+      x.m.replied++;
+      repliers.add(ns);
+    }
+    const list = sends.get(ns) ?? [];
+    list.push({ t: at.getTime(), key, replyAt: parseSheetDate(reply)?.getTime() ?? null });
+    sends.set(ns, list);
+  }
+  const bought = new Set<string>();
+  for (const { ns, p } of purchases) {
+    if (ns === '') continue;
+    bought.add(ns);
+    // רכישה משורת ליד: אין לה תאריך רכישה אמיתי
+    if (p.fromLead) continue;
+    const t = new Date(p.at).getTime();
+    let last: { t: number; key: string; replyAt: number | null } | null = null;
+    for (const s of sends.get(ns) ?? []) {
+      if (s.t <= t && t - s.t <= BOTCAST_WINDOW_HOURS * 3_600_000 && (!last || s.t >= last.t)) last = s;
+    }
+    if (!last) continue;
+    const x = msgs.get(last.key)!;
+    x.m.purchases++;
+    x.cents += Math.round((p.amount ?? 0) * 100);
+    x.buyers.add(ns);
+    if (last.replyAt !== null && last.replyAt <= t) x.m.repliedPurchases++;
+  }
+  const messages = [...msgs.values()].map((x) => ({ ...x.m, amount: x.cents / 100, buyers: x.buyers.size }));
+  messages.sort((a, b) => (a.num ?? 1e9) - (b.num ?? 1e9));
+  return { people: sends.size, repliers: repliers.size, repliersNoPurchase: [...repliers].filter((ns) => !bought.has(ns)).length, messages };
 }
 
 /** אדם אחד = קוד מזהה אחד. מכמה שורות של אותו קוד נשארת השורה עם יותר תאים מלאים, ובשוויון הראשונה (#13, #21). */

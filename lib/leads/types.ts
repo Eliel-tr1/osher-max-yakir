@@ -252,6 +252,34 @@ export interface Insights {
   stalls: Part<StallRow> | null;
 }
 
+/** מסר אחד של הבוטקאסט (לשונית "דיוורי בוטקאסט"), מסוכם. בלי שורות של אנשים */
+export interface BotcastMessage {
+  /** "שם המסר שנשלח" */
+  name: string;
+  /** "מספר המסר" */
+  num: number | null;
+  sent: number;
+  replied: number;
+  /** רכישות עד 24 שעות אחרי השליחה. כל רכישה שייכת למסר האחרון שנשלח לפניה */
+  purchases: number;
+  buyers: number;
+  amount: number;
+  /** מתוכן: רכישות של מי שגם ענה למסר לפני שרכש */
+  repliedPurchases: number;
+  firstAt: string;
+  lastAt: string;
+}
+
+export interface Botcast {
+  /** כמה אנשים שונים קיבלו לפחות מסר אחד */
+  people: number;
+  /** כמה מהם ענו לפחות פעם אחת */
+  repliers: number;
+  /** ענו, ואין להם אף רכישה רשומה */
+  repliersNoPurchase: number;
+  messages: BotcastMessage[];
+}
+
 export interface LeadsFile {
   version: 2;
   /** demo = נתוני הדגמה מומצאים; sheet = הטבלה האמיתית */
@@ -267,6 +295,8 @@ export interface LeadsFile {
   mailings: MailingPurchase[] | null;
   /** לשונית "דיוורים - סיכום". null = חסרה */
   mailingWaves: MailingWave[] | null;
+  /** לשונית "דיוורי בוטקאסט", מסוכמת לפי מסר. null = חסרה או בלי העמודות הצפויות */
+  botcast: Botcast | null;
   /** תאריכים (ISO) של שורות רכישה כפולות שלא נספרו: אותו קוד ואותו סכום בתוך 2 דקות */
   dupes: string[];
   /** תובנות שיחה (3/11/2026) */

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { pack } from '../lib/leads/file';
 import {
-  ANALYSIS_COLUMNS, ANALYSIS_OPTIONAL, buildData, FEEDBACK_COLUMNS, INQUIRY_COLUMNS, leadsFromRows, MAILING_COLUMNS, MAILING_WAVE_COLUMNS, OPTIONAL_COLUMNS, PURCHASE_COLUMNS,
+  BOTCAST_COLUMNS, ANALYSIS_COLUMNS, ANALYSIS_OPTIONAL, buildData, FEEDBACK_COLUMNS, INQUIRY_COLUMNS, leadsFromRows, MAILING_COLUMNS, MAILING_WAVE_COLUMNS, OPTIONAL_COLUMNS, PURCHASE_COLUMNS,
   REQUIRED_COLUMNS, STALL_COLUMNS, STALL_OPTIONAL, type InsightRows,
 } from '../lib/leads/fromSheet';
 import { parseCsv } from '../lib/sheet/parse';
@@ -194,7 +194,7 @@ function insightsFixture(n: number): { analysis: string; questions: string; inqu
   return { analysis: al.join('\r\n'), questions: ql.join('\n'), inquiries: il.join('\n'), feedback: fl.join('\r\n'), stalls: sl.join('\r\n') };
 }
 
-function viaPhp(leads: string, at: string, purchases?: string, mailings?: string, waves?: string, ids = false, extra: Partial<Record<'analysis' | 'questions' | 'inquiries' | 'feedback' | 'stalls', string>> = {}): unknown {
+function viaPhp(leads: string, at: string, purchases?: string, mailings?: string, waves?: string, ids = false, extra: Partial<Record<'analysis' | 'questions' | 'inquiries' | 'feedback' | 'stalls' | 'botcast', string>> = {}): unknown {
   const dir = mkdtempSync(join(tmpdir(), 'parity-'));
   const write = (name: string, text: string | undefined) => {
     if (text === undefined) return '-';
@@ -204,7 +204,7 @@ function viaPhp(leads: string, at: string, purchases?: string, mailings?: string
   };
   const args = [
     write('leads.csv', leads), at, write('purchases.csv', purchases), write('mailings.csv', mailings), write('waves.csv', waves),
-    write('analysis.csv', extra.analysis), write('questions.csv', extra.questions), write('inquiries.csv', extra.inquiries), write('feedback.csv', extra.feedback), write('stalls.csv', extra.stalls),
+    write('analysis.csv', extra.analysis), write('questions.csv', extra.questions), write('inquiries.csv', extra.inquiries), write('feedback.csv', extra.feedback), write('stalls.csv', extra.stalls), write('botcast.csv', extra.botcast),
   ];
   return JSON.parse(execFileSync('php', ['scripts/php-leads.php', ...args], { encoding: 'utf8', maxBuffer: 50e6, env: { ...process.env, OSHER_IDS: ids ? '1' : '' } }));
 }
@@ -240,6 +240,30 @@ describe.skipIf(!php)('PHP on the server gives exactly the same data as TypeScri
     const broken = mailings.replace('תאריך רכישה', 'תאריך');
     expect(viaPhp(leads, at, purchases, broken, waves)).toEqual(ts(broken, waves));
     expect(ts(broken, waves).mailings).toBeUndefined();
+  });
+
+  it('with the botcast tab, and when it is broken', () => {
+    const { leads, purchases } = fixture(600);
+    const rnd = seeded(11);
+    const pick = <T,>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
+    const lines = [[...BOTCAST_COLUMNS, 'טלפון'].map(q).join(',')];
+    // שליחה כל יום, כדי שיהיו רכישות בתוך 24 שעות
+    for (let i = 0; i < 600; i++) for (let k = 0; k < 40; k++) {
+      const n = 1 + Math.floor(rnd() * 12);
+      const day = `${two(1 + Math.floor(rnd() * 28))}/${pick(['09', '10', '11'])}/2026`;
+      const send = pick([`${day} 13:0${k % 10}`, `${day} 13:00`, day, 'שבור']);
+      lines.push([send, pick([`ID${i}`, `ID${i}`, `ID${i}`, '']), pick([`הודעת בוטקאסט - ${n}`, `הודעת בוטקאסט - ${n}`, '', String(n)]), pick([String(n), '', 'x']),
+        pick(['', '', `${day} 14:10`, 'שבור']), pick(['', '', 'Yes, "please"'])  , '0501111111'].map(q).join(','));
+    }
+    const botcast = lines.join('\r\n');
+    const ts = (t: string) => JSON.parse(pack(buildData(parseCsv(leads), parseCsv(purchases), new Date(at), null, null, { botcast: parseCsv(t) }).file));
+    const full = ts(botcast);
+    expect(full.botcast.messages.reduce((s: number, m: { purchases: number }) => s + m.purchases, 0)).toBeGreaterThan(20);
+    expect(full.botcast.messages.some((m: { repliedPurchases: number }) => m.repliedPurchases > 0)).toBe(true);
+    expect(viaPhp(leads, at, purchases, undefined, undefined, false, { botcast })).toEqual(full);
+    const broken = botcast.replace('מזהה לקוח', 'מזהה');
+    expect(ts(broken).botcast).toBeUndefined();
+    expect(viaPhp(leads, at, purchases, undefined, undefined, false, { botcast: broken })).toEqual(ts(broken));
   });
 
   it('without the optional columns, and without a purchases tab', () => {

@@ -1,6 +1,6 @@
 import { BOT_COUPON_GROUP, type PrivateIds } from './fromSheet';
 import { demoInsights } from './demoInsights';
-import type { Lead, LeadsFile, MailingPurchase, MailingWave, Purchase } from './types';
+import type { Botcast, Lead, LeadsFile, MailingPurchase, MailingWave, Purchase } from './types';
 
 /**
  * נתוני הדגמה מומצאים לגמרי, באותו מבנה כמו הטבלה האמיתית. אין כאן אף ליד אמיתי.
@@ -135,6 +135,7 @@ export function demoData(count = 900, until = new Date('2026-10-19T12:00:00+03:0
     leads: sortedLeads,
     purchases,
     ...mail,
+    botcast: demoBotcast(until),
     // כמה שורות כפולות שלא נספרו, כמו בגיליון
     dupes: purchases.filter((_, i) => i % 23 === 0).map((p) => p.at),
     insights: ins.insights,
@@ -144,6 +145,19 @@ export function demoData(count = 900, until = new Date('2026-10-19T12:00:00+03:0
     mailings: mail.mailings.map((m) => `DEMOM${m.buyer}`), ...ins.ids,
   };
   return { file, ids };
+}
+
+/** בוטקאסט מומצא: 12 מסרים, כל אחד לפחות אנשים מהקודם */
+function demoBotcast(until: Date): Botcast {
+  const messages = Array.from({ length: 12 }, (_, i) => {
+    const sent = Math.round(2400 / (1 + i * 0.35));
+    const purchases = Math.round(sent * (0.012 + ((i * 7) % 5) / 400));
+    return {
+      name: `הודעת בוטקאסט - ${i + 1}`, num: i + 1, sent, replied: Math.round(sent * (0.02 + ((i * 3) % 7) / 100)), purchases, buyers: purchases, amount: purchases * 79,
+      repliedPurchases: Math.round(purchases / 7), firstAt: new Date(until.getTime() - (80 - i * 5) * 86_400_000).toISOString(), lastAt: until.toISOString(),
+    };
+  });
+  return { people: 2650, repliers: 410, repliersNoPurchase: 96, messages };
 }
 
 /** קמפיין דיוור מומצא: ארבעה גלים, רכישות ושורת סה"כ */

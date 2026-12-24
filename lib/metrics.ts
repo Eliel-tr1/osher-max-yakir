@@ -1,6 +1,6 @@
 import { BOT_COUPON_GROUP, BOT_SOURCE } from './leads/fromSheet';
 import { israelDayStart } from './sheet/parse';
-import type { Lead, LeadsFile, MailingPurchase, MailingWave, Purchase } from './leads/types';
+import type { Botcast, BotcastMessage, Lead, LeadsFile, MailingPurchase, MailingWave, Purchase } from './leads/types';
 
 export interface Range {
   /** כולל, או null = מההתחלה */
@@ -1284,3 +1284,17 @@ export function unfilledPlatform(value: string): 'Google Ads' | 'Meta' {
 
 /** מכמה אנשים ב-7 ימים מציגים פס אדום בראש הדף. מתחת לזה רק נקודה אדומה ליד כותרת הכרטיס */
 export const TRACKING_BANNER_MIN = 5;
+
+/** מסר עם פחות שליחות מזה לא נבחר כמוביל: האחוז שלו קופץ מכל רכישה */
+export const BOTCAST_MIN_SENT = 500;
+
+/** סיכום הבוטקאסט, והמסר עם שיעור התגובות ושיעור הרכישות הגבוהים ביותר */
+export function botcastTotals(b: Botcast) {
+  const sum = (k: 'sent' | 'replied' | 'purchases' | 'repliedPurchases') => b.messages.reduce((s, m) => s + m[k], 0);
+  const best = (k: 'replied' | 'purchases'): BotcastMessage | null =>
+    b.messages.filter((m) => m.sent >= BOTCAST_MIN_SENT && m[k] > 0).reduce<BotcastMessage | null>((a, m) => (!a || m[k] / m.sent > a[k] / a.sent ? m : a), null);
+  return {
+    sent: sum('sent'), replied: sum('replied'), purchases: sum('purchases'), repliedPurchases: sum('repliedPurchases'),
+    amount: Math.round(b.messages.reduce((s, m) => s + m.amount, 0) * 100) / 100, bestReply: best('replied'), bestBuy: best('purchases'),
+  };
+}
