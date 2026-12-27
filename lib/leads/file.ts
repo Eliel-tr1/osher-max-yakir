@@ -1,4 +1,4 @@
-import type { AnalysisRow, FeedbackRow, InquiryRow, Insights, StallRow, Lead, LeadsFile, MailingPurchase, MailingWave, Part, Purchase, QuestionRow } from './types';
+import type { AnalysisRow, BotcastMessage, FeedbackRow, InquiryRow, Insights, StallRow, Lead, LeadsFile, MailingPurchase, MailingWave, Part, Purchase, QuestionRow } from './types';
 
 /** בקובץ לא נשמרים שדות ריקים (null או false), כדי שיהיה קטן. unpack משלים אותם. */
 export function pack(file: LeadsFile): string {
@@ -22,6 +22,10 @@ const EMPTY_MAILING: Omit<MailingPurchase, 'buyer'> = {
 const EMPTY_WAVE: MailingWave = {
   campaign: '', wave: '', kind: 'wave', sentDay: null, sent: null, undelivered: null, delivered: null, buyers: null, purchases: null, amount: null,
   viaLinkPurchases: null, viaLinkAmount: null, spooky: null, bot: null, note: null,
+};
+
+const EMPTY_BOTCAST: BotcastMessage = {
+  name: '', num: null, sent: 0, replied: 0, purchases: 0, buyers: 0, amount: 0, repliedPurchases: 0, firstAt: '', lastAt: '',
 };
 
 const EMPTY_ANALYSIS: AnalysisRow = {
@@ -66,6 +70,7 @@ export function unpack(json: unknown): LeadsFile {
     purchases: f.purchases.map((p, i) => ({ ...EMPTY_PURCHASE, ...p, buyer: p.buyer ?? -1 - i, person: p.person ?? -2e6 - i })),
     mailings: Array.isArray(f.mailings) ? f.mailings.map((m, i) => ({ ...EMPTY_MAILING, ...m, buyer: m.buyer ?? -1 - i })) : null,
     mailingWaves: Array.isArray(f.mailingWaves) ? f.mailingWaves.map((w) => ({ ...EMPTY_WAVE, ...w })) : null,
+    botcast: f.botcast && Array.isArray(f.botcast.messages) ? { ...f.botcast, before: f.botcast.before ?? { purchases: 0, amount: 0 }, messages: f.botcast.messages.map((m) => ({ ...EMPTY_BOTCAST, ...m })) } : null,
     dupes: Array.isArray(f.dupes) ? f.dupes : [],
     // קובץ בלי תובנות שיחה (לפני 3/11/2026): כל החלקים חסרים
     insights: unpackInsights(f.insights),

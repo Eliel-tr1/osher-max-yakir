@@ -12,6 +12,10 @@ const OSHER_OPTIONAL = ['התחיל שיחה', 'אופן שיחה', 'utm_campaig
 const OSHER_MAILING = ['קמפיין', 'גל', 'תאריך שליחה', 'תאריך רכישה', 'קוד מזהה', 'מוצר', 'סכום', 'דרך קישור הקמפיין', 'קופון', 'של הבוט', 'סיבה'];
 const OSHER_MAILING_WAVE = ['קמפיין', 'גל', 'תאריך שליחה', 'נשלחו', 'לא נמסרו (WhatsApp)', 'נמסרו', 'קונים', 'רכישות', 'סכום',
     'רכישות דרך הקישור', 'סכום דרך הקישור', 'רכישות עם SPOOKY', 'של הבוט = כן', 'הערה'];
+// "דיוורי בוטקאסט", כמו BOTCAST_COLUMNS
+const OSHER_BOTCAST = ['תאריך שליחה', 'מזהה לקוח', 'שם המסר שנשלח', 'מספר המסר', 'תאריך תגובה', 'תשובת הלקוח'];
+const OSHER_BOTCAST_WINDOW_HOURS = 24;
+const OSHER_BOTCAST_DEFAULT_TIME = '13:00';
 const OSHER_BOT_COUPON_GROUP = 'קופון אישי של הבוט';
 const OSHER_PURCHASE_REQUIRED = ['תאריך', 'קוד מזהה', 'מקור הגעה', 'מוצר שנקנה', 'סכום ששולם'];
 const OSHER_START_DAY = '2026-09-01';
@@ -312,6 +316,7 @@ function osher_build(array $leadRows, ?array $purchaseRows, DateTimeImmutable $g
             'purchases' => array_map(fn ($r) => $r['p'], $rows),
             'mailings' => $mailings !== null ? array_map(fn ($m) => $m['m'], $mailings) : null,
             'mailingWaves' => $waveRows !== null ? osher_waves_from_rows($waveRows) : null,
+            'botcast' => isset($extra['botcast']) ? osher_botcast_from_rows($extra['botcast'], $rows) : null,
             'dupes' => $dupes,
             'insights' => $insights['file'],
         ],
@@ -528,6 +533,70 @@ function osher_waves_from_rows(array $rows): ?array {
     return $out;
 }
 
+/** כמו botcastFromRows */
+function osher_botcast_from_rows(array $rows, array $purchases): ?array {
+    $b = osher_optional_indexer($rows, OSHER_BOTCAST);
+    if ($b === null) return null;
+    [$c, $data] = $b;
+    $msgs = [];
+    $sends = [];
+    $repliers = [];
+    foreach ($data as $r) {
+        $day = $c($r, 'תאריך שליחה');
+        $at = osher_parse_date(strpos($day, ':') !== false ? $day : $day . ' ' . OSHER_BOTCAST_DEFAULT_TIME);
+        $ns = $c($r, 'מזהה לקוח');
+        $name = osher_clean($c($r, 'שם המסר שנשלח'));
+        if (!$at || $ns === '' || $name === null) continue;
+        $iso = osher_iso($at);
+        // קידומת, כדי ש-PHP לא יהפוך מפתח של ספרות בלבד למספר
+        $key = "m:$name";
+        if (!isset($msgs[$key])) {
+            $num = $c($r, 'מספר המסר');
+            $msgs[$key] = ['m' => ['name' => $name, 'num' => preg_match('/^\d{1,6}$/D', $num) ? (int) $num : null, 'sent' => 0, 'replied' => 0, 'purchases' => 0,
+                'buyers' => 0, 'amount' => 0, 'repliedPurchases' => 0, 'firstAt' => $iso, 'lastAt' => $iso], 'cents' => 0, 'buyers' => []];
+        }
+        $msgs[$key]['m']['sent']++;
+        if (strcmp($iso, $msgs[$key]['m']['firstAt']) < 0) $msgs[$key]['m']['firstAt'] = $iso;
+        if (strcmp($iso, $msgs[$key]['m']['lastAt']) > 0) $msgs[$key]['m']['lastAt'] = $iso;
+        $reply = $c($r, 'תאריך תגובה');
+        if ($reply !== '' || $c($r, 'תשובת הלקוח') !== '') {
+            $msgs[$key]['m']['replied']++;
+            $repliers["n:$ns"] = true;
+        }
+        $replyAt = osher_parse_date($reply);
+        $sends["n:$ns"][] = [$at->getTimestamp(), $key, $replyAt ? $replyAt->getTimestamp() : null];
+    }
+    $bought = [];
+    $before = ['purchases' => 0, 'cents' => 0];
+    foreach ($purchases as $r) {
+        if ($r['ns'] === '') continue;
+        $n = "n:{$r['ns']}";
+        $bought[$n] = true;
+        if ($r['p']['fromLead']) continue;
+        $t = (new DateTimeImmutable($r['p']['at']))->getTimestamp();
+        $last = null;
+        $isBefore = false;
+        foreach ($sends[$n] ?? [] as $s) {
+            if ($s[0] > $t && $s[0] - $t <= OSHER_BOTCAST_WINDOW_HOURS * 3600) $isBefore = true;
+            if ($s[0] <= $t && $t - $s[0] <= OSHER_BOTCAST_WINDOW_HOURS * 3600 && ($last === null || $s[0] >= $last[0])) $last = $s;
+        }
+        if ($isBefore) {
+            $before['purchases']++;
+            $before['cents'] += (int) round(($r['p']['amount'] ?? 0) * 100);
+        }
+        if ($last === null) continue;
+        $msgs[$last[1]]['m']['purchases']++;
+        $msgs[$last[1]]['cents'] += (int) round(($r['p']['amount'] ?? 0) * 100);
+        $msgs[$last[1]]['buyers'][$n] = true;
+        if ($last[2] !== null && $last[2] <= $t) $msgs[$last[1]]['m']['repliedPurchases']++;
+    }
+    $messages = [];
+    foreach ($msgs as $x) $messages[] = array_merge($x['m'], ['amount' => $x['cents'] / 100, 'buyers' => count($x['buyers'])]);
+    usort($messages, fn ($a, $b) => ($a['num'] ?? 1e9) <=> ($b['num'] ?? 1e9));
+    return ['people' => count($sends), 'repliers' => count($repliers), 'repliersNoPurchase' => count(array_diff_key($repliers, $bought)),
+        'before' => ['purchases' => $before['purchases'], 'amount' => $before['cents'] / 100], 'messages' => $messages];
+}
+
 /** כמו dedupeByNs: לכל קוד מזהה השורה עם יותר תאים מלאים, ובשוויון הראשונה */
 function osher_dedupe_by_ns(array $raws): array {
     $best = [];
@@ -635,6 +704,8 @@ function osher_pack(array $file): string {
         if ($file[$k] === null) unset($f[$k]);
         else $f[$k] = array_map($strip, $file[$k]);
     }
+    if ($file['botcast'] === null) unset($f['botcast']);
+    else $f['botcast']['messages'] = array_map($strip, $file['botcast']['messages']);
     // תובנות שיחה: חלק חסר לא נכתב, וכשכולם חסרים נשאר אובייקט ריק (כמו ב-JSON.stringify)
     $ins = [];
     foreach (['analysis', 'questions', 'inquiries', 'feedback', 'stalls'] as $k) {
